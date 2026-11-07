@@ -47,7 +47,7 @@ export function BarVisualizer({ playing, barCount = 32 }: { playing: boolean; ba
           key={i}
           style={{
             height: `${h}px`,
-            background: 'rgba(255,255,255,0.6)',
+            background: 'var(--accent-hot)',
             transition: 'transform 0.1s ease, opacity 0.1s ease',
             transform: 'scaleY(0.15)',
             transformOrigin: 'bottom',

@@ -1,4 +1,6 @@
 'use client';
+import { useEffect } from 'react';
+import { ListMusic, SlidersHorizontal, X } from 'lucide-react';
 import { usePlayerStore } from '@/store/playerStore';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { HomeView } from '@/components/views/HomeView';
@@ -9,134 +11,65 @@ import { HistoryView } from '@/components/views/HistoryView';
 import { Amplifier } from '@/components/amplifier/Amplifier';
 import { QueuePanel } from '@/components/player/QueuePanel';
 import { PlayerBar } from '@/components/player/PlayerBar';
-import { X, SlidersHorizontal, ListMusic } from 'lucide-react';
+
+// Mirrors the persisted theme preference onto <html data-theme>. "system"
+// removes the attribute so the prefers-color-scheme media query decides.
+function useThemeSync() {
+  const theme = usePlayerStore((s) => s.theme);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'system') delete root.dataset.theme;
+    else root.dataset.theme = theme;
+  }, [theme]);
+}
 
 export default function Home() {
-  const { 
-    activeTab, 
-    showAmplifier, 
-    setShowAmplifier, 
-    showQueue, 
-    setShowQueue 
-  } = usePlayerStore();
+  const activeTab = usePlayerStore((s) => s.activeTab);
+  const showAmplifier = usePlayerStore((s) => s.showAmplifier);
+  const showQueue = usePlayerStore((s) => s.showQueue);
+  const setShowAmplifier = usePlayerStore((s) => s.setShowAmplifier);
+  const setShowQueue = usePlayerStore((s) => s.setShowQueue);
+  useThemeSync();
+
+  const drawer = showAmplifier ? 'studio' : showQueue ? 'queue' : null;
 
   return (
-    <div style={{
-      display: 'flex',
-      flexDirection: 'column',
-      height: '100dvh',
-      width: '100vw',
-      overflow: 'hidden',
-      background: 'var(--bg-primary)',
-      color: 'var(--text-primary)'
-    }}>
-      {/* Main Workspace Area (Sidebar + View + Drawers) */}
-      <div style={{
-        display: 'flex',
-        flex: 1,
-        minHeight: 0,
-        position: 'relative',
-        overflow: 'hidden'
-      }}>
-        {/* Navigation Sidebar */}
-        <Sidebar />
+    <div className={`app${drawer ? ' has-drawer' : ''}`}>
+      <Sidebar />
 
-        {/* Center Dynamic Content Area */}
-        <main style={{
-          flex: 1,
-          height: '100%',
-          overflowY: 'auto',
-          position: 'relative',
-          background: 'linear-gradient(180deg, rgba(20,20,20,0.4) 0%, rgba(8,8,8,0.95) 100%)'
-        }}>
+      <main className="main surface" id="main">
+        <div className="main-scroll" key={activeTab}>
           {activeTab === 'home' && <HomeView />}
           {activeTab === 'search' && <SearchPanel />}
           {activeTab === 'library' && <LibraryView />}
           {activeTab === 'playlists' && <PlaylistsView />}
           {activeTab === 'history' && <HistoryView />}
-        </main>
+        </div>
+      </main>
 
-        {/* Queue Side Panel (Drawer) */}
-        {showQueue && (
-          <aside style={{
-            width: '320px',
-            height: '100%',
-            borderLeft: '1px solid var(--border)',
-            background: 'rgba(12, 12, 12, 0.95)',
-            backdropFilter: 'blur(32px)',
-            display: 'flex',
-            flexDirection: 'column',
-            zIndex: 30,
-            flexShrink: 0
-          }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '16px 20px',
-              borderBottom: '1px solid var(--border)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600 }}>
-                <ListMusic size={16} />
-                <span>Play Queue</span>
-              </div>
-              <button
-                onClick={() => setShowQueue(false)}
-                className="btn-icon"
-                style={{ width: '28px', height: '28px' }}
-                title="Close Queue"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ flex: 1, overflowY: 'auto' }}>
-              <QueuePanel />
-            </div>
-          </aside>
-        )}
+      {drawer && (
+        <aside className="drawer surface" aria-label={drawer === 'studio' ? 'Audio studio' : 'Play queue'}>
+          <header className="drawer-header">
+            <span className="drawer-title">
+              {drawer === 'studio' ? <SlidersHorizontal size={16} /> : <ListMusic size={16} />}
+              {drawer === 'studio' ? 'Audio studio' : 'Queue'}
+            </span>
+            <button
+              className="icon-btn"
+              onClick={() => (drawer === 'studio' ? setShowAmplifier(false) : setShowQueue(false))}
+              aria-label="Close panel"
+              title="Close (Esc)"
+            >
+              <X size={16} />
+            </button>
+          </header>
+          <div className="drawer-body">
+            {drawer === 'studio' ? <Amplifier /> : <QueuePanel />}
+          </div>
+        </aside>
+      )}
 
-        {/* Amplifier DSP Studio Side Panel (Drawer) */}
-        {showAmplifier && (
-          <aside style={{
-            width: '360px',
-            height: '100%',
-            borderLeft: '1px solid var(--border)',
-            background: 'rgba(12, 12, 12, 0.95)',
-            backdropFilter: 'blur(32px)',
-            display: 'flex',
-            flexDirection: 'column',
-            zIndex: 20,
-            flexShrink: 0
-          }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '16px 20px',
-              borderBottom: '1px solid var(--border)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600 }}>
-                <SlidersHorizontal size={16} />
-                <span>DSP Amplifier Studio</span>
-              </div>
-              <button
-                onClick={() => setShowAmplifier(false)}
-                className="btn-icon"
-                style={{ width: '28px', height: '28px' }}
-                title="Close Studio"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div style={{ flex: 1, overflowY: 'auto' }}>
-              <Amplifier />
-            </div>
-          </aside>
-        )}
-      </div>
-
-      {/* Fixed Persistent Bottom Player Bar */}
-      <footer style={{ flexShrink: 0, zIndex: 50 }}>
+      <footer className="player surface">
         <PlayerBar />
       </footer>
     </div>

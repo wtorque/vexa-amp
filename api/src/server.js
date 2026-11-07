@@ -8,6 +8,7 @@ const searchRoutes = require('./routes/search');
 const streamRoutes = require('./routes/stream');
 const presetsRoutes = require('./routes/presets');
 const healthRoutes = require('./routes/health');
+const { updatePresence, clearPresence, shutdownPresence } = require('./lib/discordPresence');
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' } });
 
@@ -22,6 +23,22 @@ app.register(streamRoutes, { prefix: '/api' });
 app.register(presetsRoutes, { prefix: '/api' });
 app.register(healthRoutes, { prefix: '' });
 
+app.post('/api/discord/presence', async (req, reply) => {
+  const payload = req.body || {};
+  if (!payload.title && !payload.artist) {
+    reply.send({ ok: true, enabled: false });
+    return;
+  }
+
+  const result = await updatePresence(payload);
+  reply.send({ ok: true, ...result });
+});
+
+app.delete('/api/discord/presence', async (_req, reply) => {
+  const result = await clearPresence();
+  reply.send({ ok: true, ...result });
+});
+
 const PORT = Number(process.env.PORT) || 3001;
 app.listen({ port: PORT, host: '0.0.0.0' }, (err) => {
   if (err) { app.log.error(err); process.exit(1); }
@@ -31,9 +48,10 @@ app.listen({ port: PORT, host: '0.0.0.0' }, (err) => {
 // Kill any in-flight ffmpeg processes and close the server cleanly on
 // shutdown, so a container restart/redeploy doesn't leave orphaned encodes
 // running or the port held open.
-function shutdown(signal) {
+async function shutdown(signal) {
   app.log.info(`[Vexa API] received ${signal}, shutting down`);
   streamRoutes.killActiveStreams();
+  await shutdownPresence();
   app.close(() => process.exit(0));
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

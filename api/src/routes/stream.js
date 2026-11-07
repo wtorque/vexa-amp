@@ -13,26 +13,47 @@ const activeStreams = new Map();
 const directUrlCache = new Map(); // id -> { url, expiresAt }
 const DIRECT_URL_TTL_MS = 3 * 60 * 60 * 1000; // googlevideo URLs expire ~6h; stay well inside that
 
-function resolveDirectUrl(id) {
-  const cached = directUrlCache.get(id);
-  if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.url);
+// Optional auth for when YouTube answers "Sign in to confirm you're not a bot".
+function cookieArgs() {
+  if (process.env.YTDLP_COOKIES_FILE) return ['--cookies', process.env.YTDLP_COOKIES_FILE];
+  if (process.env.YTDLP_COOKIES_FROM_BROWSER) return ['--cookies-from-browser', process.env.YTDLP_COOKIES_FROM_BROWSER];
+  return [];
+}
 
+function runYtdlp(id) {
   const url = `https://www.youtube.com/watch?v=${id}`;
   return new Promise((resolve, reject) => {
     const proc = spawn(YTDLP, [
       '-f', 'bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio',
-      '--get-url', '--no-playlist', '--no-warnings', url,
+      '--get-url', '--no-playlist', '--no-warnings', ...cookieArgs(), url,
     ]);
     let out = '';
+    let err = '';
     proc.stdout.on('data', d => out += d.toString());
+    proc.stderr.on('data', d => err += d.toString());
     proc.on('close', code => {
       const directUrl = out.trim().split('\n')[0];
-      if (code !== 0 || !directUrl) return reject(new Error('URL extraction failed'));
-      directUrlCache.set(id, { url: directUrl, expiresAt: Date.now() + DIRECT_URL_TTL_MS });
+      if (code !== 0 || !directUrl) return reject(new Error(err.trim().split('\n').pop() || 'URL extraction failed'));
       resolve(directUrl);
     });
     proc.on('error', reject);
   });
+}
+
+async function resolveDirectUrl(id) {
+  const cached = directUrlCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.url;
+
+  // YouTube's bot check is intermittent, so retry once before giving up.
+  let directUrl;
+  try {
+    directUrl = await runYtdlp(id);
+  } catch {
+    await new Promise(r => setTimeout(r, 1000));
+    directUrl = await runYtdlp(id);
+  }
+  directUrlCache.set(id, { url: directUrl, expiresAt: Date.now() + DIRECT_URL_TTL_MS });
+  return directUrl;
 }
 
 // The "8D / 16D / ... 100D audio" effect people mean is an informal name for
@@ -43,6 +64,11 @@ function resolveDirectUrl(id) {
 // 8D/16D/32D/64D/100D. Higher intensity = faster rotation + more echo depth.
 function buildSpatialFilter(spatial) {
   if (!spatial?.enabled) return null;
+  // "wtorque": hard left <-> right bud sweep. amount=1 fully silences the
+  // opposite ear at each extreme; fast rate + echo gives the "7000D" feel.
+  if (spatial.mode === 'wtorque') {
+    return 'apulsator=hz=0.6:amount=1:mode=sine,aecho=0.8:0.7:70|110:0.3|0.2';
+  }
   const intensity = Math.max(0, Math.min(1, Number(spatial.intensity)));
   if (!(intensity > 0)) return null;
 
@@ -121,11 +147,14 @@ function buildFfmpegArgs(directUrl, settings, startSeconds = 0) {
   filters.push(buildSpatialFilter(settings?.spatial));
 
   if (enhanced) {
-    // Compressor
-    const compFilter = `acompressor=threshold=${Math.pow(10, compThreshold/20).toFixed(4)}:ratio=${compRatio}:attack=${compAttack}:release=${compRelease}:makeup=1`;
+    // Compressor. Makeup gain is derived from threshold/ratio so the chain is
+    // roughly loudness-neutral — without it the compressor made tracks ~7 dB
+    // quieter than the source, which reads as dull/flat in an A/B.
+    const makeup = Math.min(64, Math.max(1, Math.pow(10, (-compThreshold * (1 - 1 / compRatio) * 0.75) / 20)));
+    const compFilter = `acompressor=threshold=${Math.pow(10, compThreshold/20).toFixed(4)}:ratio=${compRatio}:attack=${compAttack}:release=${compRelease}:makeup=${makeup.toFixed(3)}`;
     // Limiter — placed after the spatial pan/echo so it catches any peaks
     // those add, keeping output from clipping.
-    const limFilter = `alimiter=level_in=1:level_out=${Math.pow(10, limiterCeil/20).toFixed(4)}:limit=${Math.pow(10, limiterCeil/20).toFixed(4)}:attack=5:release=${limiterRelease}:level=enabled`;
+    const limFilter = `alimiter=level_in=1:level_out=${Math.pow(10, limiterCeil/20).toFixed(4)}:limit=${Math.pow(10, limiterCeil/20).toFixed(4)}:attack=5:release=${limiterRelease}:level=disabled`;
     filters.push(compFilter, limFilter);
   }
 
@@ -141,7 +170,7 @@ function buildFfmpegArgs(directUrl, settings, startSeconds = 0) {
   if (lossless) {
     args.push(
       '-c:a', 'flac',
-      '-compression_level', '5',
+      '-compression_level', '0', // fastest FLAC encode: same bits, less CPU/latency
       '-ar', '48000',
       '-ac', '2',
       '-flush_packets', '1',
@@ -151,7 +180,10 @@ function buildFfmpegArgs(directUrl, settings, startSeconds = 0) {
   } else {
     args.push(
       '-c:a', 'libopus',
-      '-b:a', '320k',
+      '-application', 'audio',
+      '-vbr', 'on',
+      '-compression_level', '5',
+      '-b:a', '510k',
       '-ar', '48000',
       '-ac', '2',
       '-flush_packets', '1',
@@ -179,10 +211,12 @@ async function streamRoutes(fastify) {
 
     // Step 1: get direct URL (cached across settings changes on the same
     // track, and warmed ahead of time by /prefetch/:id for queued-up tracks)
-    const directUrl = await resolveDirectUrl(id).catch(() => null);
-
-    if (!directUrl) {
-      return reply.code(503).send({ error: 'Could not extract audio URL. yt-dlp may not be available.' });
+    let directUrl;
+    try {
+      directUrl = await resolveDirectUrl(id);
+    } catch (err) {
+      fastify.log.error({ id, err: err.message }, 'yt-dlp extraction failed');
+      return reply.code(503).send({ error: `Could not extract audio URL: ${err.message}` });
     }
 
     // Step 2: spawn ffmpeg and stream
@@ -219,8 +253,13 @@ async function streamRoutes(fastify) {
   // visible delay at the start of every track.
   fastify.get('/prefetch/:id', async (req, reply) => {
     const { id } = req.params;
-    const ok = await resolveDirectUrl(id).then(() => true).catch(() => false);
-    return reply.send({ ok });
+    try {
+      await resolveDirectUrl(id);
+      return reply.send({ ok: true });
+    } catch (err) {
+      fastify.log.warn({ id, err: err.message }, 'prefetch failed');
+      return reply.code(503).send({ ok: false, error: err.message });
+    }
   });
 }
 

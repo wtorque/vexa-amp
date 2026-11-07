@@ -56,6 +56,29 @@ export async function deletePreset(id: string) {
   return res.json();
 }
 
+export async function setDiscordPresence(track: { title: string; artist?: string; album?: string } | null, isPlaying = false) {
+  const endpoint = `${API_BASE}/api/discord/presence`;
+
+  if (!track || !isPlaying) {
+    const res = await fetch(endpoint, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Failed to clear Discord presence');
+    return res.json();
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: track.title,
+      artist: track.artist,
+      album: track.album,
+    }),
+  });
+
+  if (!res.ok) throw new Error('Failed to update Discord presence');
+  return res.json();
+}
+
 export async function getHealth() {
   const res = await fetch(`${API_BASE}/health`);
   if (!res.ok) throw new Error('Health check failed');

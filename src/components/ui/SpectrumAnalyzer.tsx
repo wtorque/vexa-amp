@@ -48,8 +48,8 @@ export function SpectrumAnalyzer({ playing, height = 64 }: { playing: boolean; h
 
         // Gradient per bar
         const grad = ctx.createLinearGradient(0, y, 0, H);
-        grad.addColorStop(0, 'rgba(255,255,255,0.8)');
-        grad.addColorStop(1, 'rgba(255,255,255,0.15)');
+        grad.addColorStop(0, 'rgba(255,59,74,0.9)');
+        grad.addColorStop(1, 'rgba(179,18,31,0.2)');
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.roundRect(x, y, barW, barH, 2);

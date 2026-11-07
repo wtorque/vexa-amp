@@ -1,364 +1,265 @@
 'use client';
-import { useEffect } from 'react';
-import Image from 'next/image';
-import { usePlayerStore, Track } from '@/store/playerStore';
-import { Play, Sparkles, Sliders, Volume2, ShieldCheck, Zap, Disc3 } from 'lucide-react';
-import { SpectrumAnalyzer } from '@/components/ui/SpectrumAnalyzer';
 
-const CURATED_DEMO_TRACKS: Track[] = [
+import { useSyncExternalStore } from 'react';
+import Image from 'next/image';
+import { Heart, Pause, Play, Search, Shuffle } from 'lucide-react';
+import { usePlayerStore, type Track } from '@/store/playerStore';
+import { Artwork } from '@/components/ui/Artwork';
+
+const CURATED_TRACKS: Track[] = [
   {
     id: 'dQw4w9WgXcQ',
     title: 'Never Gonna Give You Up',
     artist: 'Rick Astley',
     duration: 213,
-    thumbnail: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&h=300&fit=crop',
+    thumbnail: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&h=500&fit=crop',
     sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-    sourceType: 'youtube'
+    sourceType: 'youtube',
   },
   {
     id: 'jfKfPfyJRdk',
     title: 'Lofi Hip Hop Radio - Beats to Relax/Study to',
     artist: 'Lofi Girl',
     duration: 3600,
-    thumbnail: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=300&h=300&fit=crop',
+    thumbnail: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=500&h=500&fit=crop',
     sourceUrl: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
-    sourceType: 'youtube'
+    sourceType: 'youtube',
   },
   {
     id: 'kJQP7kiw5Fk',
     title: 'Despacito',
     artist: 'Luis Fonsi ft. Daddy Yankee',
     duration: 282,
-    thumbnail: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=300&h=300&fit=crop',
+    thumbnail: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=500&h=500&fit=crop',
     sourceUrl: 'https://www.youtube.com/watch?v=kJQP7kiw5Fk',
-    sourceType: 'youtube'
+    sourceType: 'youtube',
   },
   {
     id: '9bZkp7q19f0',
     title: 'Gangnam Style',
     artist: 'PSY',
     duration: 252,
-    thumbnail: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=300&h=300&fit=crop',
+    thumbnail: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&h=500&fit=crop',
     sourceUrl: 'https://www.youtube.com/watch?v=9bZkp7q19f0',
-    sourceType: 'youtube'
-  }
+    sourceType: 'youtube',
+  },
 ];
 
-const PRESET_HIGHLIGHTS = [
-  { id: 'pure', name: 'Pure', desc: 'Flat studio response. True source transparency.', icon: '◈' },
-  { id: 'bass-boost', name: 'Bass Boost', desc: 'Deep sub-bass harmonic resonance and punch.', icon: '◎' },
-  { id: 'vocal', name: 'Vocal Clarity', desc: 'Brings voices forward, reducing low-end mud.', icon: '◍' },
-  { id: 'studio', name: 'Studio Reference', desc: 'Controlled dynamics and mastering limiter curve.', icon: '◈' },
-  { id: 'headphones', name: 'Wide Holographic', desc: '120% stereo expansion for immersive cans.', icon: '⊙' },
+const MIXES = [
+  { title: 'Daily Mix', description: 'The Weeknd, Joji, Drake and more', track: CURATED_TRACKS[0] },
+  { title: 'Slow Mornings', description: 'Soft beats to ease into the day', track: CURATED_TRACKS[1] },
+  { title: 'Focus Flow', description: 'Steady rhythms for deep work', track: CURATED_TRACKS[2] },
+  { title: 'Late Night', description: 'Quiet tracks for after hours', track: CURATED_TRACKS[3] },
 ];
+
+const ARTISTS = [
+  { name: 'The Weeknd', image: 'photo-1500648767791-00dcc994a43e' },
+  { name: 'Drake', image: 'photo-1506794778202-cad84cf45f1d' },
+  { name: 'Arijit Singh', image: 'photo-1507003211169-0a1dd7228f2d' },
+  { name: 'Joji', image: 'photo-1507591064344-4c6ce005b128' },
+  { name: 'Norah Jones', image: 'photo-1494790108377-be9c29b29330' },
+  { name: 'Lofi Girl', image: 'photo-1438761681033-6461ffad8d80' },
+];
+
+function greetingFor(hour: number): string {
+  if (hour < 5) return 'Up late?';
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+// Re-checks once a minute so the greeting rolls over without a reload. The
+// server snapshot is neutral because the server can't know the listener's
+// local time — this avoids a hydration mismatch.
+function subscribeToClock(onChange: () => void) {
+  const id = window.setInterval(onChange, 60_000);
+  return () => window.clearInterval(id);
+}
+
+function useClockText(format: (date: Date) => string, fallback: string): string {
+  return useSyncExternalStore(subscribeToClock, () => format(new Date()), () => fallback);
+}
+
+const formatDate = (date: Date) =>
+  date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+
+function uniqueTracks(tracks: Track[]): Track[] {
+  const seen = new Set<string>();
+  return tracks.filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
+}
 
 export function HomeView() {
-  const {
-    playTrack,
-    playing,
-    currentTrack,
-    setActiveTab,
-    activePresetId,
-    applyPreset,
-    presets,
-    fetchPresets,
-  } = usePlayerStore();
+  const playTrack = usePlayerStore((s) => s.playTrack);
+  const playList = usePlayerStore((s) => s.playList);
+  const togglePlay = usePlayerStore((s) => s.togglePlay);
+  const playing = usePlayerStore((s) => s.playing);
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const setActiveTab = usePlayerStore((s) => s.setActiveTab);
+  const setSearchQuery = usePlayerStore((s) => s.setSearchQuery);
+  const shuffle = usePlayerStore((s) => s.shuffle);
+  const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
+  const favorites = usePlayerStore((s) => s.favorites);
+  const history = usePlayerStore((s) => s.history);
+  const recentSearchTracks = usePlayerStore((s) => s.recentSearchTracks);
+  const addToFavorites = usePlayerStore((s) => s.addToFavorites);
+  const removeFromFavorites = usePlayerStore((s) => s.removeFromFavorites);
 
-  useEffect(() => {
-    fetchPresets();
-  }, [fetchPresets]);
+  const greeting = useClockText((d) => greetingFor(d.getHours()), 'Welcome back');
+  const today = useClockText(formatDate, ' ');
 
-  const handleSelectPreset = (id: string) => {
-    const preset = presets.find(p => p.id === id);
-    if (preset) applyPreset(preset);
+  const featured = currentTrack ?? CURATED_TRACKS[0];
+  const featuredIsCurrent = currentTrack?.id === featured.id;
+  const featuredIsPlaying = featuredIsCurrent && playing;
+  const featuredIsFav = favorites.some((f) => f.id === featured.id);
+
+  const recent = uniqueTracks([
+    ...history.map((h) => h.track),
+    ...favorites,
+    ...recentSearchTracks,
+  ]).filter((t) => t.id !== currentTrack?.id).slice(0, 6);
+
+  const personal = uniqueTracks([...favorites, ...history.map((h) => h.track)]);
+  const mixes = [
+    ...personal.slice(0, 2).map((track) => ({
+      title: track.title,
+      description: `Because you like ${track.artist}`,
+      track,
+    })),
+    ...MIXES,
+  ].filter((m, i, all) => all.findIndex((x) => x.track.id === m.track.id) === i).slice(0, 4);
+
+  const startShuffle = () => {
+    const pool = uniqueTracks([...favorites, ...history.map((h) => h.track), ...CURATED_TRACKS]);
+    for (let i = pool.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    playList(pool, 0);
+    if (!shuffle) toggleShuffle();
+  };
+
+  const searchArtist = (artist: string) => {
+    setSearchQuery(artist);
+    setActiveTab('search');
   };
 
   return (
-    <div style={{ padding: '32px 40px', display: 'flex', flexDirection: 'column', gap: '40px', maxWidth: '1200px', margin: '0 auto' }}>
-      {/* Hero Banner */}
-      <div style={{
-        position: 'relative',
-        borderRadius: '20px',
-        padding: '36px 40px',
-        background: 'radial-gradient(ellipse at 80% 20%, rgba(255,255,255,0.08) 0%, rgba(15,15,15,0.85) 70%), #0d0d0d',
-        border: '1px solid var(--border-active)',
-        overflow: 'hidden',
-        boxShadow: '0 12px 40px rgba(0,0,0,0.5)'
-      }}>
-        {/* Subtle decorative glow */}
-        <div style={{
-          position: 'absolute',
-          top: '-100px',
-          right: '-50px',
-          width: '350px',
-          height: '350px',
-          borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(255,255,255,0.05) 0%, transparent 70%)',
-          pointerEvents: 'none'
-        }} />
+    <div className="page home">
+      <header className="home-header">
+        <div>
+          <p className="eyebrow">{today}</p>
+          <h1 className="page-title">{greeting}</h1>
+        </div>
+        <button className="search-pill" onClick={() => setActiveTab('search')}>
+          <Search size={16} />
+          <span>Search songs, artists…</span>
+          <kbd>/</kbd>
+        </button>
+      </header>
 
-        <div style={{ position: 'relative', zIndex: 2, maxWidth: '640px' }}>
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '5px 12px',
-            borderRadius: '99px',
-            background: 'rgba(255,255,255,0.08)',
-            border: '1px solid rgba(255,255,255,0.1)',
-            fontSize: '12px',
-            fontWeight: 600,
-            letterSpacing: '0.04em',
-            marginBottom: '16px',
-            color: '#fff'
-          }}>
-            <Sparkles size={14} />
-            <span>Next-Gen Audio Enhancement</span>
+      <section className="spotlight" aria-label={featuredIsCurrent ? 'Now playing' : 'Featured'}>
+        {featured.thumbnail && (
+          <div className="spotlight-bg" aria-hidden>
+            <Image src={featured.thumbnail} alt="" fill sizes="60vw" loading="eager" />
           </div>
-
-          <h1 style={{
-            fontSize: '36px',
-            fontWeight: 800,
-            lineHeight: 1.15,
-            letterSpacing: '-0.02em',
-            marginBottom: '14px',
-            color: '#ffffff'
-          }}>
-            Vexa Amplifier Studio
-          </h1>
-
-          <p style={{
-            fontSize: '15px',
-            lineHeight: 1.6,
-            color: 'var(--text-secondary)',
-            marginBottom: '26px'
-          }}>
-            Stream any track instantly with a server-side FFmpeg DSP pipeline. 10-band parametric EQ, psychoacoustic bass enhancement, Mid/Side stereo widening, and broadcast-grade true-peak limiting.
-          </p>
-
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+        )}
+        <Artwork src={featured.thumbnail} fill rounded="lg" className="spotlight-art" sizes="200px" eager />
+        <div className="spotlight-body">
+          <span className="eyebrow">{featuredIsCurrent ? (playing ? 'Now playing' : 'Paused') : 'Featured for you'}</span>
+          <h2>{featured.title}</h2>
+          <p>{featured.artist}</p>
+          <div className="spotlight-actions">
             <button
-              onClick={() => setActiveTab('search')}
               className="btn btn-primary"
-              style={{ padding: '12px 24px', fontSize: '14px', fontWeight: 600 }}
+              onClick={() => (featuredIsCurrent ? togglePlay() : playTrack(featured))}
             >
-              Search & Play Any Music
+              {featuredIsPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+              {featuredIsPlaying ? 'Pause' : featuredIsCurrent ? 'Resume' : 'Play'}
+            </button>
+            <button className="btn btn-secondary" onClick={startShuffle}>
+              <Shuffle size={16} />
+              Shuffle mix
             </button>
             <button
-              onClick={() => {
-                const track = CURATED_DEMO_TRACKS[0];
-                playTrack(track);
-              }}
-              className="btn btn-ghost"
-              style={{ padding: '12px 20px', fontSize: '14px' }}
+              className={`icon-btn spotlight-like${featuredIsFav ? ' is-active' : ''}`}
+              onClick={() => (featuredIsFav ? removeFromFavorites(featured.id) : addToFavorites(featured))}
+              aria-label={featuredIsFav ? 'Remove from liked songs' : 'Add to liked songs'}
+              aria-pressed={featuredIsFav}
             >
-              <Play size={16} fill="currentColor" />
-              <span>Quick Test Demo</span>
+              <Heart size={18} fill={featuredIsFav ? 'currentColor' : 'none'} />
             </button>
           </div>
         </div>
+      </section>
 
-        {/* Mini Spectrum Analyzer Box */}
-        <div style={{
-          position: 'absolute',
-          right: '40px',
-          bottom: '24px',
-          width: '280px',
-          padding: '16px',
-          borderRadius: '14px',
-          background: 'rgba(0,0,0,0.5)',
-          border: '1px solid var(--border)',
-          display: 'none',
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '11px', color: 'var(--text-tertiary)' }}>
-            <span>DSP SPECTRUM</span>
-            <span>{playing ? 'STREAMING 192KBPS' : 'STANDBY'}</span>
+      {recent.length > 0 && (
+        <section className="section">
+          <div className="section-head">
+            <h2>Jump back in</h2>
+            <button className="link-btn" onClick={() => setActiveTab('history')}>History</button>
           </div>
-          <SpectrumAnalyzer playing={playing} height={48} />
-        </div>
-      </div>
-
-      {/* Preset Fast Selector */}
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <h2 style={{ fontSize: '18px', fontWeight: 700, letterSpacing: '-0.01em' }}>Acoustic Mastering Presets</h2>
-            <p style={{ fontSize: '13px', color: 'var(--text-tertiary)' }}>Instant DSP acoustic profiles calibrated for studio fidelity</p>
+          <div className="tile-grid">
+            {recent.map((track) => (
+              <button key={track.id} className="tile" onClick={() => playTrack(track)}>
+                <Artwork src={track.thumbnail} size={52} />
+                <span className="tile-text">
+                  <strong>{track.title}</strong>
+                  <small>{track.artist}</small>
+                </span>
+                <span className="tile-play" aria-hidden><Play size={14} fill="currentColor" /></span>
+              </button>
+            ))}
           </div>
-          <button
-            onClick={() => usePlayerStore.getState().setShowAmplifier(true)}
-            className="btn btn-ghost"
-            style={{ fontSize: '12px' }}
-          >
-            <Sliders size={14} />
-            <span>Open Custom EQ</span>
-          </button>
-        </div>
+        </section>
+      )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '14px' }}>
-          {PRESET_HIGHLIGHTS.map((preset) => {
-            const isSelected = activePresetId === preset.id;
+      <section className="section" id="made-for-you">
+        <div className="section-head">
+          <h2>Made for you</h2>
+          <button className="link-btn" onClick={() => setActiveTab('search')}>Find more</button>
+        </div>
+        <div className="card-grid">
+          {mixes.map(({ title, description, track }) => {
+            const isPlaying = currentTrack?.id === track.id && playing;
             return (
-              <div
-                key={preset.id}
-                onClick={() => handleSelectPreset(preset.id)}
-                style={{
-                  padding: '18px',
-                  borderRadius: '14px',
-                  background: isSelected ? 'rgba(255,255,255,0.08)' : 'var(--bg-glass)',
-                  border: isSelected ? '1px solid #ffffff' : '1px solid var(--border)',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px'
-                }}
-                onMouseEnter={(e) => !isSelected && (e.currentTarget.style.borderColor = 'var(--border-active)')}
-                onMouseLeave={(e) => !isSelected && (e.currentTarget.style.borderColor = 'var(--border)')}
+              <button
+                className={`card${isPlaying ? ' is-playing' : ''}`}
+                key={title}
+                onClick={() => (currentTrack?.id === track.id ? togglePlay() : playTrack(track))}
+                aria-label={`${isPlaying ? 'Pause' : 'Play'} ${title}`}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '20px' }}>{preset.icon}</span>
-                  {isSelected && (
-                    <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: '#fff', color: '#000' }}>
-                      CURRENT
-                    </span>
-                  )}
-                </div>
-                <div style={{ fontSize: '14px', fontWeight: 600, color: isSelected ? '#fff' : 'var(--text-primary)' }}>
-                  {preset.name}
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                  {preset.desc}
-                </div>
-              </div>
+                <span className="card-art">
+                  <Artwork src={track.thumbnail} fill rounded="md" sizes="(max-width: 700px) 45vw, 220px" />
+                  <span className="card-play" aria-hidden>
+                    {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+                  </span>
+                </span>
+                <strong>{title}</strong>
+                <small>{description}</small>
+              </button>
             );
           })}
         </div>
-      </div>
+      </section>
 
-      {/* Featured Tracks */}
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <h2 style={{ fontSize: '18px', fontWeight: 700, letterSpacing: '-0.01em' }}>Demo & High Fidelity Tracks</h2>
-            <p style={{ fontSize: '13px', color: 'var(--text-tertiary)' }}>Test dynamic range, stereo width, and low-frequency depth</p>
-          </div>
-          <button
-            onClick={() => setActiveTab('search')}
-            className="btn btn-ghost"
-            style={{ fontSize: '12px' }}
-          >
-            Search More
-          </button>
+      <section className="section">
+        <div className="section-head">
+          <h2>Artists to explore</h2>
         </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '16px' }}>
-          {CURATED_DEMO_TRACKS.map((track) => {
-            const isPlayingThis = currentTrack?.id === track.id && playing;
-            return (
-              <div
-                key={track.id}
-                onClick={() => playTrack(track)}
-                style={{
-                  padding: '14px',
-                  borderRadius: '14px',
-                  background: 'var(--bg-glass)',
-                  border: isPlayingThis ? '1px solid rgba(255,255,255,0.4)' : '1px solid var(--border)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '14px',
-                  transition: 'all 0.15s ease'
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-glass-hover)')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--bg-glass)')}
-              >
-                <div style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: '10px',
-                  overflow: 'hidden',
-                  position: 'relative',
-                  flexShrink: 0,
-                  background: '#222'
-                }}>
-                  {track.thumbnail && (
-                    <Image src={track.thumbnail} alt="" width={52} height={52} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  )}
-                  <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: isPlayingThis ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.2)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#fff'
-                  }}>
-                    {isPlayingThis ? <Disc3 className="animate-spin" size={20} /> : <Play size={18} fill="#fff" />}
-                  </div>
-                </div>
-
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    color: isPlayingThis ? '#fff' : 'var(--text-primary)'
-                  }}>
-                    {track.title}
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {track.artist}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+        <div className="artist-grid">
+          {ARTISTS.map((artist) => (
+            <button key={artist.name} className="artist" onClick={() => searchArtist(artist.name)}>
+              <Artwork
+                src={`https://images.unsplash.com/${artist.image}?w=240&h=240&fit=crop&crop=faces`}
+                fill
+                rounded="full"
+                sizes="120px"
+              />
+              <span>{artist.name}</span>
+            </button>
+          ))}
         </div>
-      </div>
-
-      {/* DSP Pipeline Architecture Features */}
-      <div style={{
-        borderRadius: '16px',
-        padding: '24px 28px',
-        background: 'rgba(255,255,255,0.02)',
-        border: '1px solid var(--border)',
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-        gap: '24px'
-      }}>
-        <div style={{ display: 'flex', gap: '14px' }}>
-          <div style={{ color: 'rgba(255,255,255,0.7)', marginTop: '2px' }}><Volume2 size={20} /></div>
-          <div>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>10-Band Parametric EQ</div>
-            <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
-              Precision second-order biquad filters ranging from 31 Hz sub to 16 kHz air band.
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: '14px' }}>
-          <div style={{ color: 'rgba(255,255,255,0.7)', marginTop: '2px' }}><Zap size={20} /></div>
-          <div>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Mid/Side Spatializer</div>
-            <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
-              Expands stereo separation cleanly up to 150% without center channel cancellation.
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: '14px' }}>
-          <div style={{ color: 'rgba(255,255,255,0.7)', marginTop: '2px' }}><ShieldCheck size={20} /></div>
-          <div>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>True Peak Limiter</div>
-            <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
-              Guarantees zero digital clipping or inter-sample overs on heavy bass lines.
-            </div>
-          </div>
-        </div>
-      </div>
+      </section>
     </div>
   );
 }

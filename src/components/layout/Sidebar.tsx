@@ -1,36 +1,56 @@
 'use client';
-import { usePlayerStore, AppTab } from '@/store/playerStore';
+
+import { useEffect, useState } from 'react';
 import {
-  Home,
-  Search,
+  AudioLines,
   Heart,
-  ListMusic,
   History,
-  SlidersHorizontal,
+  Home,
+  Keyboard,
+  Library,
+  Monitor,
+  Moon,
   Plus,
-  Music2,
+  Search,
+  SlidersHorizontal,
+  Sun,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { usePlayerStore, type AppTab, type ThemePreference } from '@/store/playerStore';
 import { getHealth } from '@/lib/api';
+import { CreatePlaylistDialog } from '@/components/ui/Dialog';
+
+const NAV_ITEMS: { label: string; icon: LucideIcon; tab: AppTab }[] = [
+  { label: 'Home', icon: Home, tab: 'home' },
+  { label: 'Search', icon: Search, tab: 'search' },
+  { label: 'Liked songs', icon: Heart, tab: 'library' },
+  { label: 'Playlists', icon: Library, tab: 'playlists' },
+  { label: 'History', icon: History, tab: 'history' },
+];
+
+const THEME_CYCLE: Record<ThemePreference, { next: ThemePreference; icon: LucideIcon; label: string }> = {
+  system: { next: 'light', icon: Monitor, label: 'Theme: system' },
+  light: { next: 'dark', icon: Sun, label: 'Theme: light' },
+  dark: { next: 'system', icon: Moon, label: 'Theme: dark' },
+};
 
 export function Sidebar() {
-  const { 
-    activeTab, 
-    setActiveTab, 
-    favorites, 
-    history, 
-    playlists, 
-    createPlaylist,
-    showAmplifier,
-    setShowAmplifier,
-    settings,
-    setEnhanced
-  } = usePlayerStore();
+  const activeTab = usePlayerStore((s) => s.activeTab);
+  const setActiveTab = usePlayerStore((s) => s.setActiveTab);
+  const favorites = usePlayerStore((s) => s.favorites);
+  const playlists = usePlayerStore((s) => s.playlists);
+  const openPlaylistId = usePlayerStore((s) => s.openPlaylistId);
+  const openPlaylist = usePlayerStore((s) => s.openPlaylist);
+  const showAmplifier = usePlayerStore((s) => s.showAmplifier);
+  const setShowAmplifier = usePlayerStore((s) => s.setShowAmplifier);
+  const enhanced = usePlayerStore((s) => s.settings.enhanced);
+  const setEnhanced = usePlayerStore((s) => s.setEnhanced);
+  const setShowShortcuts = usePlayerStore((s) => s.setShowShortcuts);
+  const theme = usePlayerStore((s) => s.theme);
+  const setTheme = usePlayerStore((s) => s.setTheme);
 
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
-  const [newPlaylistName, setNewPlaylistName] = useState('');
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -50,318 +70,108 @@ export function Sidebar() {
     };
   }, []);
 
-  const navItems: { tab: AppTab; label: string; icon: LucideIcon; count?: number }[] = [
-    { tab: 'home', label: 'Discover', icon: Home },
-    { tab: 'search', label: 'Search', icon: Search },
-    { tab: 'library', label: 'Liked Tracks', icon: Heart, count: favorites.length },
-    { tab: 'playlists', label: 'Playlists', icon: ListMusic, count: playlists.length },
-    { tab: 'history', label: 'History', icon: History, count: history.length },
-  ];
-
-  const handleCreatePlaylist = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPlaylistName.trim()) return;
-    createPlaylist(newPlaylistName.trim(), '🎧');
-    setNewPlaylistName('');
-    setShowAddModal(false);
+  const goTo = (tab: AppTab) => {
+    if (tab === 'playlists') openPlaylist(null);
+    setActiveTab(tab);
   };
 
+  const themeInfo = THEME_CYCLE[theme] ?? THEME_CYCLE.system;
+  const ThemeIcon = themeInfo.icon;
+  const status = apiOnline === true ? 'online' : apiOnline === false ? 'offline' : 'connecting';
+
   return (
-    <aside style={{
-      width: '260px',
-      height: '100%',
-      display: 'flex',
-      flexDirection: 'column',
-      borderRight: '1px solid var(--border)',
-      background: 'rgba(10, 10, 10, 0.85)',
-      backdropFilter: 'blur(24px)',
-      userSelect: 'none',
-      flexShrink: 0
-    }}>
-      {/* Brand Header */}
-      <div style={{
-        padding: '24px 20px 18px',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '12px',
-        borderBottom: '1px solid var(--border)'
-      }}>
-        <div style={{
-          width: '38px',
-          height: '38px',
-          borderRadius: '10px',
-          background: 'linear-gradient(135deg, #ffffff 0%, #737373 100%)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: '#000',
-          boxShadow: '0 4px 16px rgba(255,255,255,0.15)'
-        }}>
-          <Music2 size={20} strokeWidth={2.5} />
-        </div>
-        <div>
-          <div style={{
-            fontSize: '15px',
-            fontWeight: 700,
-            letterSpacing: '0.04em',
-            color: '#fff',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}>
-            VEXA <span style={{ fontSize: '11px', fontWeight: 600, padding: '2px 5px', borderRadius: '4px', background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.9)' }}>DSP</span>
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', letterSpacing: '0.02em' }}>
-            Audiophile Engine
-          </div>
-        </div>
+    <aside className="sidebar surface">
+      <div className="brand">
+        <span className="brand-mark"><AudioLines size={18} strokeWidth={2.2} /></span>
+        <span className="brand-name">Vexa</span>
       </div>
 
-      {/* Nav List */}
-      <nav style={{ padding: '16px 12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <div style={{ padding: '0 8px 6px', fontSize: '10px', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-          Menu
-        </div>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.tab;
+      <nav className="nav" aria-label="Main navigation">
+        {NAV_ITEMS.map(({ label, icon: Icon, tab }) => {
+          const active = activeTab === tab && !(tab === 'playlists' && openPlaylistId);
+          const count = tab === 'library' ? favorites.length : 0;
           return (
             <button
-              key={item.tab}
-              onClick={() => setActiveTab(item.tab)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '9px 12px',
-                borderRadius: '8px',
-                border: 'none',
-                background: isActive ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
-                color: isActive ? '#ffffff' : 'var(--text-secondary)',
-                fontSize: '13px',
-                fontWeight: isActive ? 600 : 500,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                width: '100%',
-                textAlign: 'left'
-              }}
-              onMouseEnter={(e) => !isActive && (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.04)')}
-              onMouseLeave={(e) => !isActive && (e.currentTarget.style.background = 'transparent')}
+              key={tab}
+              className={`nav-item${active ? ' is-active' : ''}`}
+              onClick={() => goTo(tab)}
+              aria-current={active ? 'page' : undefined}
+              title={label}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Icon size={16} strokeWidth={isActive ? 2.5 : 1.8} style={{ color: isActive ? '#fff' : 'inherit' }} />
-                <span>{item.label}</span>
-              </div>
-              {item.count !== undefined && item.count > 0 && (
-                <span style={{
-                  fontSize: '11px',
-                  fontFamily: 'var(--font-jetbrains-mono), monospace',
-                  padding: '1px 6px',
-                  borderRadius: '10px',
-                  background: 'rgba(255,255,255,0.06)',
-                  color: 'var(--text-tertiary)'
-                }}>
-                  {item.count}
-                </span>
-              )}
+              <Icon size={18} strokeWidth={active ? 2.2 : 1.8} />
+              <span className="nav-label">{label}</span>
+              {count > 0 && <span className="nav-count">{count > 99 ? '99+' : count}</span>}
             </button>
           );
         })}
       </nav>
 
-      {/* Amplifier DSP Quick Bar */}
-      <div style={{ padding: '8px 12px' }}>
-        <div style={{
-          padding: '14px',
-          borderRadius: '12px',
-          background: 'linear-gradient(180deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.02) 100%)',
-          border: '1px solid var(--border)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600 }}>
-              <SlidersHorizontal size={14} />
-              <span>Studio DSP</span>
-            </div>
-            <button
-              onClick={() => setEnhanced(!settings.enhanced)}
-              style={{
-                fontSize: '10px',
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: '99px',
-                border: 'none',
-                cursor: 'pointer',
-                background: settings.enhanced ? '#ffffff' : 'rgba(255,255,255,0.1)',
-                color: settings.enhanced ? '#000000' : 'var(--text-tertiary)',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              {settings.enhanced ? 'ACTIVE' : 'BYPASS'}
+      <section className="sidebar-playlists" aria-label="Your playlists">
+        <div className="sidebar-section-head">
+          <span>Your playlists</span>
+          <button className="icon-btn icon-btn-sm" onClick={() => setCreating(true)} aria-label="New playlist" title="New playlist">
+            <Plus size={15} />
+          </button>
+        </div>
+        <div className="sidebar-playlist-list">
+          {playlists.length === 0 ? (
+            <button className="sidebar-empty" onClick={() => setCreating(true)}>
+              Create your first playlist
             </button>
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>
-            10-Band EQ • Mid/Side • True Peak Limiter
-          </div>
-          <button
-            onClick={() => setShowAmplifier(!showAmplifier)}
-            className="btn btn-ghost"
-            style={{ fontSize: '11px', padding: '6px 10px', width: '100%', justifyContent: 'center' }}
-          >
-            {showAmplifier ? 'Hide Studio Drawer' : 'Open Studio Drawer'}
+          ) : (
+            playlists.map((p) => (
+              <button
+                key={p.id}
+                className={`playlist-link${openPlaylistId === p.id && activeTab === 'playlists' ? ' is-active' : ''}`}
+                onClick={() => openPlaylist(p.id)}
+                title={p.name}
+              >
+                <span className="playlist-link-icon">{p.icon || '♫'}</span>
+                <span className="playlist-link-name">{p.name}</span>
+                <span className="playlist-link-count">{p.tracks.length}</span>
+              </button>
+            ))
+          )}
+        </div>
+      </section>
+
+      <div className="sidebar-footer">
+        <button
+          className={`studio-btn${showAmplifier ? ' is-active' : ''}`}
+          onClick={() => setShowAmplifier(!showAmplifier)}
+          aria-pressed={showAmplifier}
+          title="Audio studio (A)"
+        >
+          <SlidersHorizontal size={16} />
+          <span>Audio studio</span>
+        </button>
+
+        <button
+          className="switch-row"
+          role="switch"
+          aria-checked={enhanced}
+          onClick={() => setEnhanced(!enhanced)}
+          title="Audio enhancement (E)"
+        >
+          <span>Enhance</span>
+          <span className={`switch${enhanced ? ' is-on' : ''}`} aria-hidden><i /></span>
+        </button>
+
+        <div className="sidebar-utils">
+          <span className={`engine-status is-${status}`} title={`Music engine ${status}`}>
+            <i />
+            <span>{status === 'online' ? 'Engine online' : status === 'offline' ? 'Engine offline' : 'Connecting…'}</span>
+          </span>
+          <button className="icon-btn icon-btn-sm" onClick={() => setTheme(themeInfo.next)} aria-label={themeInfo.label} title={themeInfo.label}>
+            <ThemeIcon size={15} />
+          </button>
+          <button className="icon-btn icon-btn-sm" onClick={() => setShowShortcuts(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
+            <Keyboard size={15} />
           </button>
         </div>
       </div>
 
-      {/* Playlists Quick Section */}
-      <div style={{ flex: 1, padding: '12px', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 8px 6px'
-        }}>
-          <span style={{ fontSize: '10px', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-            Your Playlists
-          </span>
-          <button
-            onClick={() => setShowAddModal(true)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              padding: '2px'
-            }}
-            title="Create Playlist"
-          >
-            <Plus size={14} />
-          </button>
-        </div>
-
-        {playlists.length === 0 ? (
-          <div style={{ padding: '12px 8px', fontSize: '12px', color: 'var(--text-tertiary)' }}>
-            No playlists yet. Click + to create one.
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            {playlists.map((pl) => (
-              <button
-                key={pl.id}
-                onClick={() => setActiveTab('playlists')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '7px 10px',
-                  borderRadius: '6px',
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-secondary)',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  width: '100%',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap'
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.04)')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-              >
-                <span>{pl.icon || '🎵'}</span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                  {pl.name}
-                </span>
-                <span style={{ fontSize: '10px', color: 'var(--text-tertiary)' }}>
-                  {pl.tracks.length}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Backend API Connectivity Footer */}
-      <div style={{
-        padding: '14px 18px',
-        borderTop: '1px solid var(--border)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        fontSize: '11px'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div style={{
-            width: '7px',
-            height: '7px',
-            borderRadius: '50%',
-            background: apiOnline === true ? '#22c55e' : apiOnline === false ? '#ef4444' : '#eab308',
-            boxShadow: apiOnline === true ? '0 0 8px #22c55e' : 'none'
-          }} />
-          <span style={{ color: 'var(--text-tertiary)' }}>
-            {apiOnline === true ? 'API Engine Active' : apiOnline === false ? 'API Offline (Port 3001)' : 'Connecting...'}
-          </span>
-        </div>
-        <span style={{ fontFamily: 'var(--font-jetbrains-mono), monospace', fontSize: '10px', color: 'var(--text-tertiary)' }}>
-          v1.0.0
-        </span>
-      </div>
-
-      {/* Create Playlist Modal */}
-      {showAddModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.7)',
-          backdropFilter: 'blur(8px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 9999
-        }}>
-          <form
-            onSubmit={handleCreatePlaylist}
-            style={{
-              width: '320px',
-              padding: '24px',
-              borderRadius: '16px',
-              background: '#141414',
-              border: '1px solid var(--border-active)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px'
-            }}
-          >
-            <div style={{ fontSize: '15px', fontWeight: 600 }}>Create New Playlist</div>
-            <input
-              type="text"
-              autoFocus
-              placeholder="Playlist name..."
-              value={newPlaylistName}
-              onChange={(e) => setNewPlaylistName(e.target.value)}
-              className="input"
-              style={{ width: '100%', padding: '10px 14px' }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setShowAddModal(false)}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="btn btn-primary">
-                Create
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      <CreatePlaylistDialog open={creating} onClose={() => setCreating(false)} onCreated={(id) => openPlaylist(id)} />
     </aside>
   );
 }

@@ -2,23 +2,36 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-First, run the development server:
+Install the frontend and API dependencies:
+
+```bash
+npm install
+npm --prefix api install
+```
+
+Start both the API (`localhost:3001`) and website (`localhost:3000`) together:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Discord activity
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+When a track is playing, the API can push a Discord Rich Presence update so your friends see what you are listening to.
+
+1. Create a Discord application in the developer portal and copy its application ID.
+2. Add it to your local `.env` file in the `api/` folder:
+
+```bash
+DISCORD_CLIENT_ID=your_discord_application_id
+FRONTEND_URL=http://localhost:3000
+```
+
+3. Optional: add custom image assets and set `DISCORD_LARGE_IMAGE_KEY` if you want the status card to use a branded art asset.
+
+The app automatically clears the Discord status when playback stops or the current track is cleared.
 
 ## Learn More
 

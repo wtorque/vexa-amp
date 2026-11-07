@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { getPresets } from '@/lib/api';
+import { getPresets, setDiscordPresence } from '@/lib/api';
 
 export interface Track {
   id: string;
@@ -36,6 +36,7 @@ export type AudioQuality = 'high' | 'lossless';
 export interface SpatialSettings {
   enabled: boolean;
   intensity: number; // 0-1, continuous — UI labels points along it 8D..100D
+  mode?: 'wtorque';  // full hard-pan left<->right sweep, ignores intensity
 }
 
 export interface AudioSettings {
@@ -84,6 +85,12 @@ export interface Playlist {
 
 export type RepeatMode = 'none' | 'track' | 'queue';
 export type AppTab = 'home' | 'search' | 'library' | 'playlists' | 'history';
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+function syncDiscordPresence(track: Track | null, playing: boolean) {
+  if (typeof window === 'undefined') return;
+  void setDiscordPresence(track, playing).catch(() => {});
+}
 
 const DEFAULT_SETTINGS: AudioSettings = {
   eq: Array(10).fill(0),
@@ -95,7 +102,7 @@ const DEFAULT_SETTINGS: AudioSettings = {
   limiter: { ceiling: -1, release: 50 },
   loudnessTarget: -14,
   enhanced: true,
-  quality: 'high',
+  quality: 'lossless',
   spatial: { enabled: false, intensity: 0.15 },
 };
 
@@ -123,15 +130,20 @@ interface PlayerState {
   activeTab: AppTab;
   searchQuery: string;
   searchResults: Track[];
+  recentSearchTracks: Track[];
   playlists: Playlist[];
   favorites: Track[];
   showQueue: boolean;
   showAmplifier: boolean;
+  showShortcuts: boolean;
+  theme: ThemePreference;
+  openPlaylistId: string | null;
   currentView: 'main' | 'playlist' | 'search';
 
   // Actions
   setCurrentTrack: (track: Track | null) => void;
   playTrack: (track: Track, addToQueue?: boolean) => void;
+  playList: (tracks: Track[], startIndex?: number) => void;
   addToQueue: (track: Track) => void;
   addToQueueNext: (track: Track) => void;
   removeFromQueue: (index: number) => void;
@@ -165,16 +177,20 @@ interface PlayerState {
   setActiveTab: (t: AppTab) => void;
   setSearchQuery: (q: string) => void;
   setSearchResults: (r: Track[]) => void;
+  addRecentSearchTracks: (tracks: Track[]) => void;
   addToHistory: (track: Track) => void;
   addToFavorites: (track: Track) => void;
   removeFromFavorites: (id: string) => void;
   isFavorite: (id: string) => boolean;
-  createPlaylist: (name: string, icon?: string) => void;
+  createPlaylist: (name: string, icon?: string) => string;
   deletePlaylist: (id: string) => void;
   addTrackToPlaylist: (playlistId: string, track: Track) => void;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
   setShowQueue: (v: boolean) => void;
   setShowAmplifier: (v: boolean) => void;
+  setShowShortcuts: (v: boolean) => void;
+  setTheme: (t: ThemePreference) => void;
+  openPlaylist: (id: string | null) => void;
 }
 
 export const usePlayerStore = create<PlayerState>()(
@@ -198,13 +214,20 @@ export const usePlayerStore = create<PlayerState>()(
       activeTab: 'home',
       searchQuery: '',
       searchResults: [],
+      recentSearchTracks: [],
       playlists: [],
       favorites: [],
       showQueue: false,
-      showAmplifier: true,
+      showAmplifier: false,
+      showShortcuts: false,
+      theme: 'system',
+      openPlaylistId: null,
       currentView: 'main',
 
-      setCurrentTrack: (track) => set({ currentTrack: track, duration: track ? track.duration * 1000 : 0 }),
+      setCurrentTrack: (track) => {
+        set({ currentTrack: track, duration: track ? track.duration * 1000 : 0 });
+        syncDiscordPresence(track, get().playing);
+      },
 
       playTrack: (track, addToQueue = false) => {
         const { currentTrack, queue, addToHistory } = get();
@@ -213,7 +236,17 @@ export const usePlayerStore = create<PlayerState>()(
           set({ queue: [...queue, track] });
         } else {
           set({ currentTrack: track, playing: true, paused: false, position: 0, duration: track.duration * 1000 });
+          syncDiscordPresence(track, true);
         }
+      },
+
+      // Plays a list "as a context": the picked track starts and everything
+      // after it in the list becomes the up-next queue.
+      playList: (tracks, startIndex = 0) => {
+        const start = tracks[startIndex];
+        if (!start) return;
+        get().playTrack(start);
+        set({ queue: tracks.slice(startIndex + 1) });
       },
 
       addToQueue: (track) => set((s) => ({ queue: [...s.queue, track] })),
@@ -228,8 +261,16 @@ export const usePlayerStore = create<PlayerState>()(
       nextTrack: () => {
         const { queue, currentTrack, repeat, shuffle, addToHistory } = get();
         if (currentTrack) addToHistory(currentTrack);
-        if (repeat === 'track') { set({ position: 0, playing: true }); return; }
-        if (queue.length === 0) { set({ playing: false, currentTrack: null }); return; }
+        if (repeat === 'track') {
+          set({ position: 0, playing: true });
+          syncDiscordPresence(currentTrack, true);
+          return;
+        }
+        if (queue.length === 0) {
+          set({ playing: false, currentTrack: null });
+          syncDiscordPresence(null, false);
+          return;
+        }
         let nextIdx = 0;
         if (shuffle) nextIdx = Math.floor(Math.random() * queue.length);
         const next = queue[nextIdx];
@@ -237,6 +278,7 @@ export const usePlayerStore = create<PlayerState>()(
         newQueue.splice(nextIdx, 1);
         if (repeat === 'queue' && currentTrack) newQueue.push(currentTrack);
         set({ currentTrack: next, queue: newQueue, playing: true, paused: false, position: 0, duration: next.duration * 1000 });
+        syncDiscordPresence(next, true);
       },
 
       prevTrack: () => {
@@ -252,13 +294,21 @@ export const usePlayerStore = create<PlayerState>()(
           position: 0,
           duration: prev.track.duration * 1000,
         });
+        syncDiscordPresence(prev.track, true);
       },
 
       setPosition: (pos) => set({ position: pos }),
       setDuration: (dur) => set({ duration: dur }),
       setVolume: (vol) => set({ volume: Math.max(0, Math.min(150, vol)) }),
-      setPlaying: (p) => set({ playing: p }),
-      togglePlay: () => set((s) => ({ playing: !s.playing, paused: s.playing })),
+      setPlaying: (p) => {
+        set({ playing: p, paused: !p });
+        syncDiscordPresence(get().currentTrack, p);
+      },
+      togglePlay: () => set((s) => {
+        const nextPlaying = !s.playing;
+        syncDiscordPresence(s.currentTrack, nextPlaying);
+        return { playing: nextPlaying, paused: !nextPlaying };
+      }),
       setRepeat: (r) => set({ repeat: r }),
       toggleShuffle: () => set((s) => ({ shuffle: !s.shuffle })),
       toggleMute: () => set((s) => ({ muted: !s.muted })),
@@ -311,6 +361,11 @@ export const usePlayerStore = create<PlayerState>()(
       setActiveTab: (t) => set({ activeTab: t }),
       setSearchQuery: (q) => set({ searchQuery: q }),
       setSearchResults: (r) => set({ searchResults: r }),
+      addRecentSearchTracks: (tracks) => set((s) => ({
+        recentSearchTracks: [...tracks, ...s.recentSearchTracks]
+          .filter((track, index, all) => all.findIndex((item) => item.id === track.id) === index)
+          .slice(0, 30),
+      })),
 
       addToHistory: (track) => set((s) => ({
         history: [{ track, playedAt: Date.now(), duration: s.position }, ...s.history].slice(0, 50),
@@ -323,10 +378,17 @@ export const usePlayerStore = create<PlayerState>()(
       removeFromFavorites: (id) => set((s) => ({ favorites: s.favorites.filter(f => f.id !== id) })),
       isFavorite: (id) => get().favorites.some(f => f.id === id),
 
-      createPlaylist: (name, icon) => set((s) => ({
-        playlists: [...s.playlists, { id: `pl-${Date.now()}`, name, icon: icon || '♫', tracks: [], createdAt: Date.now() }],
+      createPlaylist: (name, icon) => {
+        const id = `pl-${Date.now()}`;
+        set((s) => ({
+          playlists: [...s.playlists, { id, name, icon: icon || '♫', tracks: [], createdAt: Date.now() }],
+        }));
+        return id;
+      },
+      deletePlaylist: (id) => set((s) => ({
+        playlists: s.playlists.filter(p => p.id !== id),
+        openPlaylistId: s.openPlaylistId === id ? null : s.openPlaylistId,
       })),
-      deletePlaylist: (id) => set((s) => ({ playlists: s.playlists.filter(p => p.id !== id) })),
       addTrackToPlaylist: (playlistId, track) => set((s) => ({
         playlists: s.playlists.map(p => p.id === playlistId && !p.tracks.find(t => t.id === track.id)
           ? { ...p, tracks: [...p.tracks, track] } : p),
@@ -336,11 +398,22 @@ export const usePlayerStore = create<PlayerState>()(
           ? { ...p, tracks: p.tracks.filter(t => t.id !== trackId) } : p),
       })),
 
-      setShowQueue: (v) => set({ showQueue: v }),
-      setShowAmplifier: (v) => set({ showAmplifier: v }),
+      // Queue and studio share one side column, so opening one closes the other.
+      setShowQueue: (v) => set(v ? { showQueue: true, showAmplifier: false } : { showQueue: false }),
+      setShowAmplifier: (v) => set(v ? { showAmplifier: true, showQueue: false } : { showAmplifier: false }),
+      setShowShortcuts: (v) => set({ showShortcuts: v }),
+      setTheme: (t) => set({ theme: t }),
+      openPlaylist: (id) => set(id ? { openPlaylistId: id, activeTab: 'playlists' } : { openPlaylistId: null }),
     }),
     {
       name: 'vexa-amplifier-state',
+      version: 3,
+      // v3: highest quality (lossless FLAC, fast encode) is the default.
+      migrate: (persisted: unknown, version: number) => {
+        const state = persisted as { settings?: Partial<AudioSettings> } | undefined;
+        if (version < 3 && state?.settings) state.settings.quality = 'lossless';
+        return state as PlayerState;
+      },
       partialize: (s) => ({
         volume: s.volume,
         repeat: s.repeat,
@@ -349,8 +422,10 @@ export const usePlayerStore = create<PlayerState>()(
         activePresetId: s.activePresetId,
         playlists: s.playlists,
         favorites: s.favorites,
+        recentSearchTracks: s.recentSearchTracks,
         history: s.history.slice(0, 20),
         showAmplifier: s.showAmplifier,
+        theme: s.theme,
       }),
     }
   )
