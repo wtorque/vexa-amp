@@ -1,8 +1,14 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || '';
 
 export async function searchTracks(query: string) {
   const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(query)}`);
   if (!res.ok) throw new Error('Search failed');
+  return res.json();
+}
+
+export async function getRelatedTracks(id: string) {
+  const res = await fetch(`${API_BASE}/api/related/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error('Related lookup failed');
   return res.json();
 }
 
@@ -56,7 +62,18 @@ export async function deletePreset(id: string) {
   return res.json();
 }
 
-export async function setDiscordPresence(track: { title: string; artist?: string; album?: string } | null, isPlaying = false) {
+export async function setDiscordPresence(
+  track: {
+    title: string;
+    artist?: string;
+    album?: string;
+    thumbnail?: string;
+    duration?: number;
+    sourceUrl?: string;
+  } | null,
+  isPlaying = false,
+  positionMs = 0
+) {
   const endpoint = `${API_BASE}/api/discord/presence`;
 
   if (!track || !isPlaying) {
@@ -72,6 +89,10 @@ export async function setDiscordPresence(track: { title: string; artist?: string
       title: track.title,
       artist: track.artist,
       album: track.album,
+      thumbnail: track.thumbnail,
+      duration: Math.round((track.duration || 0) * 1000),
+      position: Math.round(positionMs || 0),
+      url: track.sourceUrl,
     }),
   });
 
@@ -80,7 +101,7 @@ export async function setDiscordPresence(track: { title: string; artist?: string
 }
 
 export async function getHealth() {
-  const res = await fetch(`${API_BASE}/health`);
+  const res = await fetch(`${API_BASE}/api/health`);
   if (!res.ok) throw new Error('Health check failed');
   return res.json();
 }

@@ -51,7 +51,7 @@ export function SearchPanel() {
       addRecentSearchTracks(results);
     } catch {
       if (thisRequestId !== requestIdRef.current) return;
-      setError('Search failed. Make sure the API server is running on port 3001.');
+      setError('Search failed. Please try again.');
       setSearchResults([]);
     } finally {
       if (thisRequestId === requestIdRef.current) setLoading(false);

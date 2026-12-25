@@ -12,10 +12,6 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // api/ is a separate CommonJS Node backend with its own package.json —
-    // it isn't part of the Next.js app and shouldn't be linted against
-    // Next's TypeScript/ESM rules (e.g. no-require-imports).
-    "api/**",
   ]),
 ]);
 

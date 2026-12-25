@@ -9,7 +9,17 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.join(__dirname),
   },
+  serverExternalPackages: ['ffmpeg-static', 'discord-rpc', 'ytmusic-api', 'yt-search'],
+  compress: true,
+  poweredByHeader: false,
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'framer-motion'],
+  },
+  async rewrites() {
+    return [{ source: '/health', destination: '/api/health' }];
+  },
   images: {
+    unoptimized: true,
     remotePatterns: [
       // YouTube Music / YouTube thumbnails
       { protocol: 'https', hostname: '**.googleusercontent.com' },
