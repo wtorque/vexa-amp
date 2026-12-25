@@ -1,16 +1,19 @@
 'use client';
 import { useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { ListMusic, SlidersHorizontal, X } from 'lucide-react';
 import { usePlayerStore } from '@/store/playerStore';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { HomeView } from '@/components/views/HomeView';
-import { SearchPanel } from '@/components/player/SearchPanel';
-import { LibraryView } from '@/components/views/LibraryView';
-import { PlaylistsView } from '@/components/views/PlaylistsView';
-import { HistoryView } from '@/components/views/HistoryView';
-import { Amplifier } from '@/components/amplifier/Amplifier';
-import { QueuePanel } from '@/components/player/QueuePanel';
 import { PlayerBar } from '@/components/player/PlayerBar';
+
+// Off the initial bundle: only fetched when their tab / drawer is opened.
+const SearchPanel = dynamic(() => import('@/components/player/SearchPanel').then((m) => m.SearchPanel));
+const LibraryView = dynamic(() => import('@/components/views/LibraryView').then((m) => m.LibraryView));
+const PlaylistsView = dynamic(() => import('@/components/views/PlaylistsView').then((m) => m.PlaylistsView));
+const HistoryView = dynamic(() => import('@/components/views/HistoryView').then((m) => m.HistoryView));
+const Amplifier = dynamic(() => import('@/components/amplifier/Amplifier').then((m) => m.Amplifier));
+const QueuePanel = dynamic(() => import('@/components/player/QueuePanel').then((m) => m.QueuePanel));
 
 // Mirrors the persisted theme preference onto <html data-theme>. "system"
 // removes the attribute so the prefers-color-scheme media query decides.

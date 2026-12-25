@@ -51,11 +51,33 @@ export function useAudioPlayer() {
     });
     audio.addEventListener('ended', () => {
       if (audioRef.current !== audio) return;
+      const state = usePlayerStore.getState();
+      if (state.repeat === 'track' && state.currentTrack) {
+        offsetMsRef.current = 0;
+        setPosition(0);
+        hasSrcRef.current = true;
+        audio.src = buildStreamUrl(state.currentTrack.id, state.settings, 0);
+        audio.load();
+        audio.play().catch(() => {});
+        state.syncPresence(0);
+        return;
+      }
       setPlaying(false);
       nextTrack();
     });
+    audio.addEventListener('loadstart', () => {
+      if (audioRef.current === audio && hasSrcRef.current && usePlayerStore.getState().playing) {
+        setBuffering(true);
+      }
+    });
     audio.addEventListener('waiting', () => {
       if (audioRef.current === audio) setBuffering(true);
+    });
+    audio.addEventListener('playing', () => {
+      if (audioRef.current === audio) { setBuffering(false); setError(null); }
+    });
+    audio.addEventListener('pause', () => {
+      if (audioRef.current === audio) setBuffering(false);
     });
     audio.addEventListener('canplay', () => {
       if (audioRef.current === audio) { setBuffering(false); setError(null); }
@@ -177,7 +199,11 @@ export function useAudioPlayer() {
       pendingRef.current = null;
     }
 
-    if (!currentTrack) { audio.pause(); return; }
+    if (!currentTrack) {
+      hasSrcRef.current = false;
+      audio.pause();
+      return;
+    }
 
     // Duration is seeded from track metadata directly in the store's
     // playTrack/nextTrack/prevTrack actions — the stream is a live ffmpeg
@@ -193,6 +219,7 @@ export function useAudioPlayer() {
     audio.load();
     if (playing) {
       audio.play().catch((err) => {
+        if (err?.name === 'AbortError') return;
         // Autoplay blocked — handled by user gesture
         console.warn('[audio] autoplay blocked:', err.message);
       });
@@ -245,7 +272,7 @@ export function useAudioPlayer() {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
     if (playing) {
-      audio.play().catch(() => {});
+      if (audio.paused) audio.play().catch(() => {});
     } else {
       audio.pause();
       pendingRef.current?.pause();
@@ -271,6 +298,9 @@ export function useAudioPlayer() {
     setPosition(ms);
     const url = buildStreamUrl(currentTrack.id, settings, ms / 1000);
     switchStream(url, ms, wasPlaying);
+    if (wasPlaying) {
+      usePlayerStore.getState().syncPresence(ms);
+    }
   }, [currentTrack, settings, playing, setPosition, switchStream]);
 
   return { audioRef, buffering, error, seek };

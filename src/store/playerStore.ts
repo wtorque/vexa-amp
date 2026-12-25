@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { getPresets, setDiscordPresence } from '@/lib/api';
+import { getPresets, getRelatedTracks, setDiscordPresence } from '@/lib/api';
 
 export interface Track {
   id: string;
@@ -87,9 +87,10 @@ export type RepeatMode = 'none' | 'track' | 'queue';
 export type AppTab = 'home' | 'search' | 'library' | 'playlists' | 'history';
 export type ThemePreference = 'system' | 'light' | 'dark';
 
-function syncDiscordPresence(track: Track | null, playing: boolean) {
+function syncDiscordPresence(track: Track | null, playing: boolean, positionMs?: number) {
   if (typeof window === 'undefined') return;
-  void setDiscordPresence(track, playing).catch(() => {});
+  const pos = positionMs !== undefined ? positionMs : (usePlayerStore.getState?.()?.position || 0);
+  void setDiscordPresence(track, playing, pos).catch(() => {});
 }
 
 const DEFAULT_SETTINGS: AudioSettings = {
@@ -118,6 +119,7 @@ interface PlayerState {
   paused: boolean;
   repeat: RepeatMode;
   shuffle: boolean;
+  autoplay: boolean;
   muted: boolean;
 
   // Audio settings
@@ -155,6 +157,7 @@ interface PlayerState {
   setVolume: (vol: number) => void;
   setPlaying: (p: boolean) => void;
   togglePlay: () => void;
+  syncPresence: (pos?: number) => void;
   setRepeat: (r: RepeatMode) => void;
   toggleShuffle: () => void;
   toggleMute: () => void;
@@ -187,6 +190,8 @@ interface PlayerState {
   addTrackToPlaylist: (playlistId: string, track: Track) => void;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
   setShowQueue: (v: boolean) => void;
+  setAutoplay: (v: boolean) => void;
+  refillAutoplay: () => Promise<void>;
   setShowAmplifier: (v: boolean) => void;
   setShowShortcuts: (v: boolean) => void;
   setTheme: (t: ThemePreference) => void;
@@ -206,6 +211,7 @@ export const usePlayerStore = create<PlayerState>()(
       paused: false,
       repeat: 'none',
       shuffle: false,
+      autoplay: true,
       muted: false,
       settings: DEFAULT_SETTINGS,
       activePresetId: 'pure',
@@ -226,7 +232,7 @@ export const usePlayerStore = create<PlayerState>()(
 
       setCurrentTrack: (track) => {
         set({ currentTrack: track, duration: track ? track.duration * 1000 : 0 });
-        syncDiscordPresence(track, get().playing);
+        syncDiscordPresence(track, get().playing, get().position);
       },
 
       playTrack: (track, addToQueue = false) => {
@@ -236,7 +242,27 @@ export const usePlayerStore = create<PlayerState>()(
           set({ queue: [...queue, track] });
         } else {
           set({ currentTrack: track, playing: true, paused: false, position: 0, duration: track.duration * 1000 });
-          syncDiscordPresence(track, true);
+          syncDiscordPresence(track, true, 0);
+          void get().refillAutoplay();
+        }
+      },
+
+      // Autoplay: when nothing is queued, quietly fill the queue with tracks
+      // related to the current one so playback never just stops. Fetched
+      // ahead of time, so the next track starts with no gap.
+      refillAutoplay: async () => {
+        const seed = get().currentTrack;
+        if (!seed || !get().autoplay || get().queue.length > 0) return;
+        try {
+          const { results } = (await getRelatedTracks(seed.id)) as { results: Track[] };
+          const { currentTrack, queue, history, autoplay } = get();
+          // Stale: user moved on, turned autoplay off, or queued something meanwhile.
+          if (currentTrack?.id !== seed.id || !autoplay || queue.length > 0) return;
+          const played = new Set([seed.id, ...history.slice(0, 20).map((h) => h.track.id)]);
+          const fresh = results.filter((t) => !played.has(t.id));
+          if (fresh.length > 0) set({ queue: fresh });
+        } catch {
+          // Offline / API down: fall through, nextTrack handles an empty queue.
         }
       },
 
@@ -259,14 +285,28 @@ export const usePlayerStore = create<PlayerState>()(
       clearQueue: () => set({ queue: [] }),
 
       nextTrack: () => {
-        const { queue, currentTrack, repeat, shuffle, addToHistory } = get();
+        const { queue, currentTrack, repeat, shuffle, autoplay, addToHistory } = get();
         if (currentTrack) addToHistory(currentTrack);
         if (repeat === 'track') {
           set({ position: 0, playing: true });
-          syncDiscordPresence(currentTrack, true);
+          syncDiscordPresence(currentTrack, true, 0);
           return;
         }
         if (queue.length === 0) {
+          // Autoplay fallback (prefill hadn't landed): look up related now.
+          if (autoplay && currentTrack) {
+            void getRelatedTracks(currentTrack.id).then(({ results }: { results: Track[] }) => {
+              const state = get();
+              if (state.currentTrack?.id !== currentTrack.id || state.queue.length > 0) return;
+              const played = new Set([currentTrack.id, ...state.history.slice(0, 20).map((h) => h.track.id)]);
+              const [first, ...rest] = results.filter((t) => !played.has(t.id));
+              if (!first) { state.setPlaying(false); return; }
+              set({ currentTrack: first, queue: rest, playing: true, paused: false, position: 0, duration: first.duration * 1000 });
+              syncDiscordPresence(first, true, 0);
+            }).catch(() => get().setPlaying(false));
+            set({ playing: false });
+            return;
+          }
           set({ playing: false, currentTrack: null });
           syncDiscordPresence(null, false);
           return;
@@ -278,7 +318,8 @@ export const usePlayerStore = create<PlayerState>()(
         newQueue.splice(nextIdx, 1);
         if (repeat === 'queue' && currentTrack) newQueue.push(currentTrack);
         set({ currentTrack: next, queue: newQueue, playing: true, paused: false, position: 0, duration: next.duration * 1000 });
-        syncDiscordPresence(next, true);
+        syncDiscordPresence(next, true, 0);
+        if (newQueue.length === 0) void get().refillAutoplay();
       },
 
       prevTrack: () => {
@@ -294,7 +335,7 @@ export const usePlayerStore = create<PlayerState>()(
           position: 0,
           duration: prev.track.duration * 1000,
         });
-        syncDiscordPresence(prev.track, true);
+        syncDiscordPresence(prev.track, true, 0);
       },
 
       setPosition: (pos) => set({ position: pos }),
@@ -302,13 +343,17 @@ export const usePlayerStore = create<PlayerState>()(
       setVolume: (vol) => set({ volume: Math.max(0, Math.min(150, vol)) }),
       setPlaying: (p) => {
         set({ playing: p, paused: !p });
-        syncDiscordPresence(get().currentTrack, p);
+        syncDiscordPresence(get().currentTrack, p, get().position);
       },
       togglePlay: () => set((s) => {
         const nextPlaying = !s.playing;
-        syncDiscordPresence(s.currentTrack, nextPlaying);
+        syncDiscordPresence(s.currentTrack, nextPlaying, s.position);
         return { playing: nextPlaying, paused: !nextPlaying };
       }),
+      syncPresence: (pos) => {
+        const s = get();
+        syncDiscordPresence(s.currentTrack, s.playing, pos !== undefined ? pos : s.position);
+      },
       setRepeat: (r) => set({ repeat: r }),
       toggleShuffle: () => set((s) => ({ shuffle: !s.shuffle })),
       toggleMute: () => set((s) => ({ muted: !s.muted })),
@@ -401,23 +446,31 @@ export const usePlayerStore = create<PlayerState>()(
       // Queue and studio share one side column, so opening one closes the other.
       setShowQueue: (v) => set(v ? { showQueue: true, showAmplifier: false } : { showQueue: false }),
       setShowAmplifier: (v) => set(v ? { showAmplifier: true, showQueue: false } : { showAmplifier: false }),
+      setAutoplay: (v) => {
+        set({ autoplay: v });
+        if (v) void get().refillAutoplay();
+      },
       setShowShortcuts: (v) => set({ showShortcuts: v }),
       setTheme: (t) => set({ theme: t }),
       openPlaylist: (id) => set(id ? { openPlaylistId: id, activeTab: 'playlists' } : { openPlaylistId: null }),
     }),
     {
       name: 'vexa-amplifier-state',
-      version: 3,
+      version: 5,
       // v3: highest quality (lossless FLAC, fast encode) is the default.
+      // v4: default loop (repeat) mode enabled ('track').
+      // v5: repeat-track would block autoplay, so default back to 'none'.
       migrate: (persisted: unknown, version: number) => {
-        const state = persisted as { settings?: Partial<AudioSettings> } | undefined;
+        const state = persisted as { settings?: Partial<AudioSettings>; repeat?: RepeatMode } | undefined;
         if (version < 3 && state?.settings) state.settings.quality = 'lossless';
+        if (version < 5 && state) state.repeat = 'none';
         return state as PlayerState;
       },
       partialize: (s) => ({
         volume: s.volume,
         repeat: s.repeat,
         shuffle: s.shuffle,
+        autoplay: s.autoplay,
         settings: s.settings,
         activePresetId: s.activePresetId,
         playlists: s.playlists,

@@ -219,7 +219,7 @@ export function HomeView() {
           <button className="link-btn" onClick={() => setActiveTab('search')}>Find more</button>
         </div>
         <div className="card-grid">
-          {mixes.map(({ title, description, track }) => {
+          {mixes.map(({ title, description, track }, index) => {
             const isPlaying = currentTrack?.id === track.id && playing;
             return (
               <button
@@ -229,7 +229,7 @@ export function HomeView() {
                 aria-label={`${isPlaying ? 'Pause' : 'Play'} ${title}`}
               >
                 <span className="card-art">
-                  <Artwork src={track.thumbnail} fill rounded="md" sizes="(max-width: 700px) 45vw, 220px" />
+                  <Artwork src={track.thumbnail} fill rounded="md" sizes="(max-width: 700px) 45vw, 220px" eager={index === 0} />
                   <span className="card-play" aria-hidden>
                     {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
                   </span>

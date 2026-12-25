@@ -30,6 +30,7 @@ export function TrackList({
   const playing = usePlayerStore((s) => s.playing);
   const favorites = usePlayerStore((s) => s.favorites);
   const playList = usePlayerStore((s) => s.playList);
+  const addToQueueNext = usePlayerStore((s) => s.addToQueueNext);
   const addToFavorites = usePlayerStore((s) => s.addToFavorites);
   const removeFromFavorites = usePlayerStore((s) => s.removeFromFavorites);
   const [menu, setMenu] = useState<{ index: number; anchor: DOMRect } | null>(null);
@@ -78,6 +79,17 @@ export function TrackList({
             {meta && <span className="track-meta">{meta(track, index)}</span>}
             <span className="track-duration">{track.duration ? formatTime(track.duration * 1000) : '—'}</span>
             <span className="track-actions">
+              <button
+                className="icon-btn icon-btn-sm"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  addToQueueNext(track);
+                }}
+                aria-label={`Play ${track.title} next`}
+                title="Play next"
+              >
+                <ListStart size={15} />
+              </button>
               <button
                 className={`icon-btn icon-btn-sm track-like${isFav ? ' is-active' : ''}`}
                 onClick={(event) => {
