@@ -1,4 +1,5 @@
-@import "tailwindcss";
+/* Scope Tailwind v4 content scan to src/ so root build artifacts (e.g. dist/) are skipped */
+@import "tailwindcss" source("..");
 
 /* ==========================================================================
    Tokens — calm, low-contrast palette. Light is the base; dark applies when
@@ -828,11 +829,11 @@ span.search-field-end { right: 18px; }
    ========================================================================== */
 
 .track-list {
-  --cols: minmax(0, 1fr) 56px 76px;
+  --cols: minmax(0, 1fr) 56px 108px;
   display: flex;
   flex-direction: column;
 }
-.track-list.has-meta { --cols: minmax(0, 1fr) 96px 56px 76px; }
+.track-list.has-meta { --cols: minmax(0, 1fr) 96px 56px 108px; }
 .track-list-head,
 .track-row {
   display: grid;
@@ -1260,7 +1261,7 @@ button.queue-item:hover { background: var(--surface-2); }
   .track-list, .track-list.has-meta { --cols: minmax(0, 1fr) 40px; }
   .track-duration, .track-meta, .track-list-head { display: none; }
   .track-actions .icon-btn { opacity: 1; }
-  .track-actions .track-like:not(.is-active) { display: none; }
+  .track-actions .track-like:not(.is-active), .track-actions .track-next { display: none; }
   .tile-grid { grid-template-columns: 1fr; }
   .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .artist-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
